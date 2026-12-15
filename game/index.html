@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When the Mountain Calls — an ASCII roguelike</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#111922; --ink:#d8e2ec; --dim:#7d8fa3;
+    --gold:#f2c14e; --red:#ff6b5e; --green:#7ee08a; --cyan:#6fd3e7;
+    --violet:#c39bff; --line:#24344a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 700px at 50% -10%,#16263a,var(--bg));
+       color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:18px 12px 28px}
+  h1{font-size:22px;letter-spacing:3px;margin:2px 0 2px;color:var(--gold);text-transform:uppercase}
+  .sub{color:var(--dim);font-size:12.5px;margin-bottom:12px;letter-spacing:1px}
+  #wrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
+  #board{background:#070b10;border:1px solid var(--line);border-radius:10px;
+         padding:14px 16px;font-size:19px;line-height:1.18;letter-spacing:2px;
+         white-space:pre;box-shadow:0 18px 50px rgba(0,0,0,.55);user-select:none}
+  #side{width:300px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  #side h2{font-size:12px;letter-spacing:2px;color:var(--dim);margin:12px 0 5px;text-transform:uppercase}
+  #side h2:first-child{margin-top:0}
+  .bar{height:12px;background:#1c2a3c;border-radius:6px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#e2543e,#f2c14e);transition:width .15s}
+  #quest{color:var(--gold);font-size:13.5px;line-height:1.45}
+  #gear{font-size:13px;line-height:1.6;min-height:44px}
+  #gear .none{color:var(--dim)}
+  #log{font-size:12.5px;line-height:1.55;color:#b9c9da;height:118px;overflow:hidden}
+  #log div:first-child{color:#fff}
+  .keys{font-size:12px;color:var(--dim);line-height:1.7}
+  kbd{background:#1c2a3c;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;
+      padding:0 5px;color:var(--ink);font-family:inherit}
+  button{background:#1c2a3c;color:var(--ink);border:1px solid var(--line);border-radius:7px;
+         padding:7px 12px;font-family:inherit;font-size:12.5px;cursor:pointer;margin-right:6px}
+  button:hover{border-color:var(--gold);color:var(--gold)}
+  #overlay{position:fixed;inset:0;background:rgba(4,7,11,.82);display:flex;
+           align-items:center;justify-content:center;z-index:5}
+  #card{background:var(--panel);border:1px solid var(--gold);border-radius:12px;max-width:620px;
+        padding:30px 36px;text-align:center;box-shadow:0 24px 70px rgba(0,0,0,.7)}
+  #card pre{color:var(--cyan);font-size:15px;line-height:1.25;margin:0 0 14px}
+  #card h2{color:var(--gold);letter-spacing:2px;margin:0 0 10px;font-size:24px}
+  #card p{font-size:14px;line-height:1.65;color:#c4d3e2}
+  .hidden{display:none!important}
+  .c-wall{color:#5a718c}.c-floor{color:#33465e}.c-player{color:#fff;font-weight:700;
+    background:#8a6d1f;border-radius:3px}.c-enemy{color:var(--red);font-weight:700}
+  .c-item{color:var(--gold);font-weight:700}.c-hazard{color:#8fd0ff}.c-dark{color:#6b5a8f}
+  .c-quest{color:var(--violet);font-weight:700}.c-exit{color:var(--green);font-weight:700}
+  .c-clue{color:var(--cyan)}.c-herb{color:var(--green)}
+</style>
+</head>
+<body>
+<h1>When the Mountain Calls</h1>
+<div class="sub">one adventurer · nine regions · one seeded quest · death ends the run</div>
+<div id="wrap">
+  <div id="board" aria-label="ASCII game map"></div>
+  <div id="side">
+    <h2>Adventurer</h2>
+    <div id="hptext"></div>
+    <div class="bar"><i id="hpfill"></i></div>
+    <div id="where" style="margin-top:8px;font-size:13px"></div>
+    <div id="minimap" title="The nine regions: @ you, ◆ quest, S shrine"
+         style="margin-top:6px;font-size:15px;letter-spacing:4px;line-height:1.35;color:var(--dim)"></div>
+    <h2>Quest</h2>
+    <div id="quest"></div>
+    <h2>Gear carried <span id="gearcap"></span></h2>
+    <div id="gear"></div>
+    <h2>Trail log</h2>
+    <div id="log"></div>
+    <h2>Keys</h2>
+    <div class="keys">
+      <kbd>↑↓←→</kbd>/<kbd>WASD</kbd>/<kbd>hjkl</kbd> move &amp; bump-attack ·
+      <kbd>.</kbd> wait · <kbd>e</kbd> eat herb · <kbd>1–4</kbd> drop gear ·
+      <kbd>r</kbd> new run
+    </div>
+    <div style="margin-top:12px">
+      <button id="newrun">New run (r)</button>
+      <button id="copyseed">Copy seed link</button>
+    </div>
+  </div>
+</div>
+
+<div id="overlay">
+  <div id="card">
+    <pre>        /\
+       /  \      /\
+      / /\ \    /  \    /\
+     / /  \ \  / /\ \  /  \
+    /_/    \_\/_/  \_\/____\</pre>
+    <h2 id="cardtitle">WHEN THE MOUNTAIN CALLS</h2>
+    <p id="cardbody"></p>
+    <p class="keys">Move <kbd>↑↓←→</kbd> or <kbd>WASD</kbd> · bump enemies to fight ·
+       read cairns <kbd>!</kbd> — their clues never lie · carry at most 4 pieces of gear,
+       so choose what the mountain demands.</p>
+    <button id="startbtn" style="font-size:15px;padding:10px 22px">Begin the climb</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ================================================================
+   When the Mountain Calls — an original ASCII roguelike.
+   One '@' crosses a seeded mountain of nine connected regions.
+   Each seed deals one quest: recover a relic, break a curse, or
+   drive off a beast — then return alive to the trailhead shrine.
+   Cairn clues always point true. Gear found on the way opens
+   hazards and shortcuts, but you can only carry four pieces.
+   The trail shifts behind you: re-entered regions have changed.
+   Death ends the run. No dependencies, no network.
+   ================================================================ */
+
+const W = 40, H = 19, CARRY_MAX = 4;
+const REGION_NAMES = [
+  'Trailhead Pines','Goat Steps','Mist Hollow',
+  'Frozen Tarn','Windscar Ridge','Ember Scree',
+  'The Dark Gallery','Howling Col','Summit Shrine'
+];
+const REGION_FLAVOUR = [
+  'Pine resin and woodsmoke. The shrine bell is behind you.',
+  'Goats watch from ledges they will not share.',
+  'Mist eats the path two steps ahead of your boots.',
+  'The tarn is black glass. It remembers every fall.',
+  'Wind here has opinions, and it pushes.',
+  'Warm stones, ash in the seams, a smell of iron.',
+  'Old miners cut this dark. Something kept it.',
+  'The col howls through teeth of stone.',
+  'Thin air, prayer flags, and whatever you came for.'
+];
+
+/* Gear: every piece helps somewhere and costs somewhere else. */
+const GEAR = {
+  crampons:{ch:'c', name:'crampons',      desc:'ice (~) cannot slip you'},
+  rope:    {ch:'o', name:'climbing rope', desc:'cross chasms (:) safely'},
+  lantern: {ch:'L', name:'storm lantern', desc:'dark (%) reveals itself; wraiths fear it'},
+  cloak:   {ch:'C', name:'wool cloak',    desc:'wind (^) cannot chill you'},
+  pick:    {ch:'p', name:'iron pick',     desc:'+2 damage, breaks rock (R) — but heavy: hunger bites sooner'},
+  charm:   {ch:'s', name:'salt charm',    desc:'beasts and wraiths hit you for half'},
+  boots:   {ch:'b', name:'felt boots',    desc:'thorns (*) cannot tear you'},
+  herb:    {ch:'+', name:'trail herb',    desc:'press e to eat: +8 HP'}
+};
+const ENEMIES = {
+  goat:  {ch:'g', name:'cliff goat', hp:4,  dmg:1, speed:0.55},
+  wolf:  {ch:'w', name:'ridge wolf', hp:6,  dmg:2, speed:0.85},
+  wraith:{ch:'W', name:'gallery wraith', hp:8, dmg:3, speed:0.7},
+  beast: {ch:'B', name:'the Beast of the Col', hp:16, dmg:3, speed:0.8}
+};
+const QUESTS = {
+  relic:{verb:'Recover the Sun Relic', target:'the Sun Relic (◆)',
+         done:'The relic is warm in your pack. Now get home.'},
+  curse:{verb:'Break the summit curse', target:'the cursed stone (◆)',
+         done:'The stone cracks. The mountain exhales. Now get home.'},
+  beast:{verb:'Drive off the Beast', target:'the Beast of the Col (B)',
+         done:'The Beast flees into the mist. Now get home.'}
+};
+
+/* ---------- seeded RNG ---------- */
+function hashSeed(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
+function rngFrom(seedStr){
+  let a = hashSeed(seedStr) || 1;
+  return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+    t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+}
+const pick=(r,arr)=>arr[Math.floor(r()*arr.length)];
+
+/* ---------- game state ---------- */
+let S = null;
+function newRun(seed){
+  const r = rngFrom(seed);
+  const questType = pick(r, Object.keys(QUESTS));
+  const targetRegion = pick(r, [5,7,8,8]);           // far side of the mountain
+  // Gear is seeded across the mountain; one herb near the start, always.
+  const gearPlan = {};
+  const gearKinds = ['crampons','rope','lantern','cloak','pick','charm','boots'];
+  gearKinds.forEach((g,i)=>{ const region = 1 + Math.floor(r()*7); (gearPlan[region] ||= []).push(g); });
+  (gearPlan[0] ||= []).push('herb');
+  (gearPlan[2+Math.floor(r()*5)] ||= []).push('herb');
+  (gearPlan[4+Math.floor(r()*4)] ||= []).push('herb');
+  S = {
+    seed, questType, targetRegion, gearPlan,
+    region:0, x:3, y:9, hp:24, maxHp:24, turn:0, hunger:0,
+    gear:[], questDone:false, over:false, won:false,
+    regions:{}, visits:{}, log:[]
+  };
+  enterRegion(0, 3, 9, true);
+  say('The mountain called. Seed “'+seed+'”.');
+  say(QUESTS[questType].verb+' — then return to the trailhead shrine (S).');
+  say('Cairns (!) never lie. Follow them.');
+  render();
+}
+function has(g){return S.gear.includes(g)}
+function say(msg){S.log.unshift(msg); S.log = S.log.slice(0,7)}
+
+/* ---------- region generation (seeded, mutates on revisit) ---------- */
+function genRegion(idx, visit){
+  const r = rngFrom(S.seed+'|region'+idx+'|visit'+visit);
+  const grid = [];
+  for(let y=0;y<H;y++){grid.push([]);for(let x=0;x<W;x++){
+    const edge = x===0||y===0||x===W-1||y===H-1;
+    grid[y].push(edge ? '#' : (r()<0.16 ? '#' : '.'));
+  }}
+  const cx=idx%3, cy=(idx/3)|0;
+  const exits = {};
+  if(cy>0) exits.N={x:20,y:0,to:idx-3};
+  if(cy<2) exits.S={x:20,y:H-1,to:idx+3};
+  if(cx>0) exits.W={x:0,y:9,to:idx-1};
+  if(cx<2) exits.E={x:W-1,y:9,to:idx+1};
+  // Carve guaranteed paths: centre <-> every exit, with a seeded wobble,
+  // so the nine regions are always traversable end to end.
+  const carve=(x0,y0,x1,y1)=>{
+    let x=x0,y=y0,guard=0;
+    while((x!==x1||y!==y1)&&guard++<300){
+      grid[y][x]='.';
+      if(r()<0.72){ if(x!==x1) x+=Math.sign(x1-x); else y+=Math.sign(y1-y); }
+      else { if(y!==y1) y+=Math.sign(y1-y); else x+=Math.sign(x1-x); }
+    }
+    grid[y1][x1]='.';
+  };
+  Object.values(exits).forEach(e=>carve(20,9,e.x,e.y));
+  carve(3,9,20,9);
+  // Theme hazards, sprinkled off the guaranteed paths where possible.
+  const hazardByRegion = ['*','*','%','~','^',':','%','^','~'];
+  const hz = hazardByRegion[idx];
+  for(let i=0;i<26;i++){
+    const x=1+((r()*(W-2))|0), y=1+((r()*(H-2))|0);
+    if(grid[y][x]==='.' && !(x===20&&y===9)) grid[y][x]=hz;
+  }
+  // Breakable rock shortcuts / chasms guard some loot corners.
+  for(let i=0;i<7;i++){
+    const x=1+((r()*(W-2))|0), y=1+((r()*(H-2))|0);
+    if(grid[y][x]==='#') grid[y][x]='R';
+  }
+  const free=()=>{for(let t=0;t<200;t++){const x=1+((r()*(W-2))|0),y=1+((r()*(H-2))|0);
+    if(grid[y][x]==='.'&&!(x===20&&y===9))return{x,y}}return{x:20,y:9}};
+  // Cairn clue: always points true, toward the quest (or home, once done).
+  const cairn = free(); grid[cairn.y][cairn.x]='!';
+  const items = [];
+  if(visit===0){
+    (S.gearPlan[idx]||[]).forEach(g=>{const p=free();items.push({x:p.x,y:p.y,kind:g})});
+  }
+  const enemies = [];
+  const kinds = idx>=6 ? ['wraith','wolf'] : idx>=3 ? ['wolf','goat'] : ['goat','goat','wolf'];
+  const n = idx===0 ? 0 : 2 + ((r()*3)|0) + (idx>=6?1:0);
+  for(let i=0;i<n;i++){const p=free();const k=pick(r,kinds);
+    enemies.push({x:p.x,y:p.y,kind:k,hp:ENEMIES[k].hp});}
+  let questTile = null;
+  if(idx===S.targetRegion && !S.questDone){
+    if(S.questType==='beast'){ enemies.push({x:33,y:9,kind:'beast',hp:ENEMIES.beast.hp}); }
+    else { questTile={x:34,y:9}; grid[9][34]='◆'; carve(20,9,34,9); grid[9][34]='◆'; }
+  }
+  if(idx===0) grid[9][2]='S';
+  Object.values(exits).forEach(e=>{grid[e.y][e.x]='>';});
+  return {grid, exits, items, enemies, questTile, cairn};
+}
+function enterRegion(idx, x, y, first){
+  const visit = S.visits[idx]||0;
+  S.visits[idx]=visit+1;
+  S.region=idx; S.x=x; S.y=y;
+  if(!S.regions[idx] || visit>0){
+    const kept = S.regions[idx];
+    const fresh = genRegion(idx, visit);
+    if(kept){ // the trail changed behind you — but loot you left stays left
+      fresh.items = kept.items;
+      if(kept.questTaken) fresh.questTile=null;
+    }
+    S.regions[idx]=fresh;
+    if(visit>0 && !first) say('The trail has changed since you passed — snow, stone and meltwater moved it.');
+  }
+  if(!first) say(REGION_NAMES[idx]+'. '+REGION_FLAVOUR[idx]);
+}
+function cur(){return S.regions[S.region]}
+
+/* ---------- clues: computed from true positions, never false ---------- */
+function compass(dx,dy){
+  if(dx===0&&dy===0)return 'here';
+  const ns = dy<0?'north':dy>0?'south':'';
+  const ew = dx<0?'west':dx>0?'east':'';
+  return (ns&&ew)?ns+ew:(ns||ew);
+}
+function questDirection(){
+  const goal = S.questDone ? 0 : S.targetRegion;
+  const dx = (goal%3)-(S.region%3), dy = ((goal/3)|0)-((S.region/3)|0);
+  if(dx===0&&dy===0) return S.questDone ? 'the shrine (S) is in this region'
+                                        : 'your quarry is in this region';
+  const arrow = {'north':'↑','south':'↓','east':'→','west':'←',
+                 'northeast':'↗','northwest':'↖','southeast':'↘','southwest':'↙'}[compass(dx,dy)];
+  return 'head '+compass(dx,dy)+' '+arrow;
+}
+function readCairn(){
+  const what = S.questDone ? 'Home' : QUESTS[S.questType].target;
+  say('Cairn scratches: “'+what+' lies true — '+questDirection()+'.”');
+}
+
+/* ---------- turns ---------- */
+function damage(n, why){
+  S.hp -= n;
+  if(S.hp<=0){S.hp=0; endRun(false, why);}
+}
+function endRun(won, why){
+  S.over=true; S.won=won;
+  showCard(won?'THE MOUNTAIN LETS YOU GO':'THE MOUNTAIN KEEPS YOU',
+    (won ? 'Quest complete in '+S.turn+' turns on seed “'+S.seed+'”. '
+         : why+' Your run ends on turn '+S.turn+', seed “'+S.seed+'”. ') +
+    'Press r or the button for a new mountain.');
+  render();
+}
+function tryMove(dx,dy){
+  if(S.over) return;
+  const nx=S.x+dx, ny=S.y+dy, R=cur();
+  const foe = R.enemies.find(e=>e.x===nx&&e.y===ny);
+  if(foe){ attack(foe); afterTurn(); return; }
+  if(nx<0||ny<0||nx>=W||ny>=H) return;
+  const t = R.grid[ny][nx];
+  if(t==='#'){ say('Solid mountain.'); return; }
+  if(t==='R'){
+    if(has('pick')){ R.grid[ny][nx]='.'; say('Your pick splits the rock. Through!'); }
+    else { say('Cracked rock (R) — an iron pick would break it.'); return; }
+  }
+  S.x=nx; S.y=ny;
+  if(t==='>'){
+    const ex = Object.values(R.exits).find(e=>e.x===nx&&e.y===ny);
+    if(ex){
+      const entry = ex.x===0?{x:W-2,y:9}:ex.x===W-1?{x:1,y:9}:ex.y===0?{x:20,y:H-2}:{x:20,y:1};
+      enterRegion(ex.to, entry.x, entry.y);
+      afterTurn(); render(); return;
+    }
+  }
+  stepOn(t);
+  afterTurn();
+}
+function stepOn(t){
+  const R=cur();
+  if(t==='~' && !has('crampons')){ say('Ice! You slip hard (-2 HP). Crampons would grip.'); damage(2,'The ice took your footing, then everything else.'); }
+  if(t===':' && !has('rope')){ say('A chasm edge crumbles (-3 HP). A rope would make this safe.'); damage(3,'The chasm was patient. You were not.'); }
+  if(t==='^' && !has('cloak')){ say('Wind cuts through you (-1 HP). A wool cloak would help.'); damage(1,'The wind chilled you past moving.'); }
+  if(t==='*' && !has('boots')){ say('Thorns tear at your legs (-1 HP). Felt boots would help.'); damage(1,'Thorns, blood, then quiet.'); }
+  if(t==='!') readCairn();
+  if(t==='◆' && !S.questDone){
+    S.questDone=true; R.questTile=null; R.questTaken=true; R.grid[S.y][S.x]='.';
+    say(QUESTS[S.questType].done);
+  }
+  if(t==='S'){
+    if(S.questDone){ endRun(true); return; }
+    say('The trailhead shrine. Finish the quest, then return here.');
+  }
+  const i = R.items.findIndex(it=>it.x===S.x&&it.y===S.y);
+  if(i>=0){
+    const it=R.items[i];
+    if(S.gear.length>=CARRY_MAX){
+      say('Your pack is full ('+CARRY_MAX+'). Drop something (1–4) to take the '+GEAR[it.kind].name+'.');
+    } else {
+      S.gear.push(it.kind); R.items.splice(i,1);
+      say('Picked up '+GEAR[it.kind].name+' — '+GEAR[it.kind].desc+'.');
+    }
+  }
+}
+function attack(foe){
+  const base = 2 + (has('pick')?2:0);
+  const dmg = base + (Math.random()<0.3?1:0);
+  foe.hp -= dmg;
+  say('You hit the '+ENEMIES[foe.kind].name+' for '+dmg+'.');
+  if(foe.hp<=0){
+    cur().enemies = cur().enemies.filter(e=>e!==foe);
+    say('The '+ENEMIES[foe.kind].name+' is down.');
+    if(foe.kind==='beast' && !S.questDone){ S.questDone=true; say(QUESTS.beast.done); }
+    if(Math.random()<0.35 && S.hp<S.maxHp){ S.hp=Math.min(S.maxHp,S.hp+2); say('You catch your breath (+2 HP).'); }
+  }
+}
+function afterTurn(){
+  if(S.over){render();return}
+  S.turn++;
+  S.hunger += has('pick') ? 1.6 : 1;      // the pick is heavy: its trade-off
+  if(S.hunger>=60){ S.hunger=0; say('Hunger gnaws (-1 HP). Herbs (+) restore you.'); damage(1,'Hunger finished what the mountain started.'); }
+  const R=cur();
+  for(const e of R.enemies){
+    const dist = Math.abs(e.x-S.x)+Math.abs(e.y-S.y);
+    const def = ENEMIES[e.kind];
+    if(dist===1){
+      let dmg = def.dmg;
+      if(e.kind==='wraith' && has('lantern')) dmg=1;
+      if((e.kind==='beast'||e.kind==='wraith') && has('charm')) dmg=Math.max(1,Math.ceil(dmg/2));
+      say('The '+def.name+' hits you for '+dmg+'.');
+      damage(dmg,'The '+def.name+' ended your climb.');
+      if(S.over) break;
+    } else if(dist<=7 && Math.random()<def.speed){
+      const stepX = Math.sign(S.x-e.x), stepY = Math.sign(S.y-e.y);
+      const tries = Math.abs(S.x-e.x)>Math.abs(S.y-e.y) ? [[stepX,0],[0,stepY]] : [[0,stepY],[stepX,0]];
+      for(const [mx,my] of tries){
+        const tx=e.x+mx, ty=e.y+my, tt=R.grid[ty]&&R.grid[ty][tx];
+        if(tt&&tt!=='#'&&tt!=='R'&&!(tx===S.x&&ty===S.y)&&!R.enemies.some(o=>o!==e&&o.x===tx&&o.y===ty)){
+          e.x=tx;e.y=ty;break;
+        }
+      }
+    }
+  }
+  render();
+}
+
+/* ---------- rendering ---------- */
+function tileClass(ch){
+  return {'#':'c-wall','R':'c-wall','.':'c-floor','@':'c-player','>':'c-exit',
+          '!':'c-clue','◆':'c-quest','S':'c-quest','~':'c-hazard',':':'c-hazard',
+          '^':'c-hazard','%':'c-dark','*':'c-herb','+':'c-herb'}[ch] || 'c-item';
+}
+function render(){
+  const R=cur(), dark = S.region===6 && !has('lantern');
+  let out='';
+  for(let y=0;y<H;y++){
+    for(let x=0;x<W;x++){
+      let ch=R.grid[y][x];
+      const it=R.items.find(i=>i.x===x&&i.y===y);
+      const foe=R.enemies.find(e=>e.x===x&&e.y===y);
+      if(it) ch=GEAR[it.kind].ch;
+      if(foe) ch=ENEMIES[foe.kind].ch;
+      if(x===S.x&&y===S.y) ch='@';
+      if(dark && Math.abs(x-S.x)+Math.abs(y-S.y)>4 && ch!=='@') ch=' ';
+      const cls = foe&&ch!=='@' ? 'c-enemy' : tileClass(ch);
+      out += '<span class="'+cls+'">'+ch+'</span>';
+    }
+    out+='\n';
+  }
+  document.getElementById('board').innerHTML=out;
+  document.getElementById('hptext').textContent='HP '+S.hp+' / '+S.maxHp+'   ·   turn '+S.turn+'   ·   seed '+S.seed;
+  document.getElementById('hpfill').style.width=(100*S.hp/S.maxHp)+'%';
+  document.getElementById('where').textContent=
+    'Region '+(S.region+1)+'/9 — '+REGION_NAMES[S.region]+
+    (dark?'  (dark: a lantern would reveal it)':'');
+  // 3x3 region minimap: where you are, where the quest (or home) waits.
+  let mm='';
+  for(let ry=0;ry<3;ry++){for(let rx=0;rx<3;rx++){
+    const idx=ry*3+rx, goal=S.questDone?0:S.targetRegion;
+    const ch = idx===S.region?'@':idx===goal?(S.questDone?'S':'◆'):(S.visits[idx]?'·':'?');
+    const col = idx===S.region?'#fff':idx===goal?'var(--violet)':'var(--dim)';
+    mm+='<span style="color:'+col+'">'+ch+'</span>';
+  } mm+='<br>';}
+  document.getElementById('minimap').innerHTML=mm;
+  document.getElementById('quest').textContent=
+    (S.questDone?'✓ ':'◆ ')+QUESTS[S.questType].verb+
+    (S.questDone?' — return to the trailhead shrine (S), region 1.'
+                :' — cairns say: '+questDirection()+'.');
+  document.getElementById('gearcap').textContent='('+S.gear.length+'/'+CARRY_MAX+')';
+  document.getElementById('gear').innerHTML = S.gear.length
+    ? S.gear.map((g,i)=>(i+1)+'. '+GEAR[g].ch+' '+GEAR[g].name+' <span style="color:var(--dim)">— '+GEAR[g].desc+'</span>').join('<br>')
+    : '<span class="none">empty pack — gear is scattered across the nine regions</span>';
+  document.getElementById('log').innerHTML=S.log.map(m=>'<div>'+m+'</div>').join('');
+}
+
+/* ---------- input / screens ---------- */
+function showCard(title, body){
+  document.getElementById('cardtitle').textContent=title;
+  document.getElementById('cardbody').textContent=body;
+  document.getElementById('startbtn').textContent = S && S.over ? 'Climb again' : 'Begin the climb';
+  document.getElementById('overlay').classList.remove('hidden');
+}
+function hideCard(){document.getElementById('overlay').classList.add('hidden')}
+function randomSeed(){return Math.random().toString(36).slice(2,8)}
+const params = new URLSearchParams(location.search);
+function startFromUrl(){
+  newRun(params.get('seed') || randomSeed());
+  const q=QUESTS[S.questType];
+  showCard('WHEN THE MOUNTAIN CALLS',
+    'Seed “'+S.seed+'” deals one quest: '+q.verb.toLowerCase()+
+    ' somewhere across nine connected regions, then return alive to the trailhead shrine. '+
+    'Cairn clues (!) always point true. Gear opens the mountain’s hazards, but your pack holds only four pieces — choose. Death ends the run.');
+  // Screenshot / demo hooks: ?shot=play|summit pre-plays a few honest turns.
+  const shot=params.get('shot');
+  if(shot==='play'||shot==='summit'){
+    hideCard();
+    if(shot==='summit'){
+      S.gear=['lantern','crampons','pick'];
+      enterRegion(S.targetRegion, 20, 9);
+      say('Thin air. The quest is close — '+questDirection()+'.');
+    } else {
+      for(let i=0;i<9;i++) tryMove(1,0);
+      say('Cairns (!) never lie — '+questDirection()+'.');
+    }
+    render();
+  }
+}
+document.getElementById('startbtn').addEventListener('click',()=>{
+  if(S && S.over){ newRun(randomSeed()); }
+  hideCard(); render();
+});
+document.getElementById('newrun').addEventListener('click',()=>{newRun(randomSeed());hideCard();render()});
+document.getElementById('copyseed').addEventListener('click',()=>{
+  const url=location.origin+location.pathname+'?seed='+encodeURIComponent(S.seed);
+  if(navigator.clipboard) navigator.clipboard.writeText(url);
+  say('Seed link copied: '+url); render();
+});
+const KEYS={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],
+  w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],k:[0,-1],j:[0,1],h:[-1,0],l:[1,0],
+  W:[0,-1],S:[0,1],A:[-1,0],D:[1,0]};
+document.addEventListener('keydown',ev=>{
+  if(!document.getElementById('overlay').classList.contains('hidden')){
+    if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();document.getElementById('startbtn').click();}
+    return;
+  }
+  if(KEYS[ev.key]){ev.preventDefault();const[dx,dy]=KEYS[ev.key];tryMove(dx,dy);}
+  else if(ev.key==='.'){say('You wait, listening to the mountain.');afterTurn();}
+  else if(ev.key==='e'){
+    const i=S.gear.indexOf('herb');
+    if(i>=0){S.gear.splice(i,1);S.hp=Math.min(S.maxHp,S.hp+8);say('You eat a trail herb (+8 HP).');afterTurn();}
+    else say('No herb in your pack.');
+    render();
+  }
+  else if(ev.key>='1'&&ev.key<='4'){
+    const i=+ev.key-1;
+    if(S.gear[i]){const g=S.gear.splice(i,1)[0];
+      cur().items.push({x:S.x,y:S.y,kind:g});
+      say('Dropped the '+GEAR[g].name+'. It stays here if you return.');}
+    render();
+  }
+  else if(ev.key==='r'||ev.key==='R'){newRun(randomSeed());hideCard();render();}
+});
+startFromUrl();
+</script>
+</body>
+</html>
